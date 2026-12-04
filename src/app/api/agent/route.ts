@@ -14,7 +14,14 @@ import {
   GitHubWorkspace,
   normalizeRepositoryPath,
 } from "@/lib/agent/githubWorkspace";
-import { buildExecutePrompt, PLAN_SYSTEM_PROMPT } from "@/lib/agent/prompts";
+import { buildExecutePrompt, buildPlanPrompt } from "@/lib/agent/prompts";
+import {
+  createRunId,
+  getAgentBudget,
+  profileTask,
+  summarizeBudget,
+  validatePlan,
+} from "@/lib/agent/guardrails";
 import {
   createAgentCompletion,
   ProviderRequestError,
@@ -75,9 +82,24 @@ function toolLabel(name: string, args: Record<string, string>): string {
     stage_file: `Staging ${args.path ?? "file"}${ELLIPSIS}`,
     delete_file: `Deleting ${args.path ?? "file"}${ELLIPSIS}`,
   };
-  return labels[name] ?? `Calling ${name}${ELLIPSIS}`;
+    return labels[name] ?? `Calling ${name}${ELLIPSIS}`;
 }
-
+function toolResultSummary(name: string, raw: string): { text: string; detail?: string } {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed.error) return { text: `${name} returned an error`, detail: String(parsed.error).slice(0, 180) };
+    if (parsed.success) {
+      const path = typeof parsed.path === "string" ? ` · ${parsed.path}` : "";
+      const status = typeof parsed.status === "string" ? ` · ${parsed.status}` : "";
+      return { text: `${name} completed${status}${path}`, detail: typeof parsed.count === "number" ? `${parsed.count} result(s)` : undefined };
+    }
+    if (typeof parsed.count === "number") return { text: `${name} completed`, detail: `${parsed.count} result(s)` };
+    if (Array.isArray(parsed.results)) return { text: `${name} completed`, detail: `${parsed.results.length} result(s)` };
+  } catch {
+    return { text: `${name} completed` };
+  }
+  return { text: `${name} completed` };
+}
 function recoverMalformedToolCalls(body: string): Array<{
   name: string;
   args: Record<string, string>;
@@ -146,7 +168,18 @@ export async function POST(request: NextRequest) {
     resumeMessages,
     resumeStagedFiles,
   } = parsed;
-  const plan: AgentPlan | undefined = phase === "execute" ? parsed.plan : undefined;
+  const runId = createRunId();
+  const profile = profileTask(task);
+  const budget = getAgentBudget();
+  const rawPlan: AgentPlan | undefined = phase === "execute" ? parsed.plan : undefined;
+  const planValidation = rawPlan ? validatePlan(rawPlan, budget) : undefined;
+  if (phase === "execute" && planValidation && !planValidation.valid) {
+    return NextResponse.json(
+      { error: "The approved plan is invalid", details: planValidation.errors },
+      { status: 400 }
+    );
+  }
+  const plan: AgentPlan | undefined = planValidation?.normalized;
 
   let provider: ProviderConfig;
   let agentModel: string;
@@ -169,6 +202,7 @@ export async function POST(request: NextRequest) {
   }
 
   const activeTools = getAgentTools(phase);
+  const taskPrompt = phase === "plan" ? buildPlanPrompt(profile) : buildExecutePrompt(plan!, profile);
   const allowedTools = new Set(activeTools.map((tool) => tool.function.name));
   const stagedFiles: StagedFile[] = resumeStagedFiles
     ? resumeStagedFiles.map((file) => ({ ...file }))
@@ -191,16 +225,14 @@ export async function POST(request: NextRequest) {
       const approvedChange = plan?.changes.find(
         (change) => normalizeRepositoryPath(change.path) === path
       );
-      if (!approvedChange) {
+      const allowed = Boolean(
+        approvedChange &&
+        (name === "delete_file" ? approvedChange.action === "delete" : approvedChange.action !== "delete")
+      );
+      if (!allowed) {
         return JSON.stringify({
-          error: `${path || "This path"} is outside the approved plan`,
+          error: `${path || "This path"} is outside the approved plan or has the wrong action`,
         });
-      }
-      if (name === "delete_file" && approvedChange.action !== "delete") {
-        return JSON.stringify({ error: `${path} was not approved for deletion` });
-      }
-      if (name === "stage_file" && approvedChange.action === "delete") {
-        return JSON.stringify({ error: `${path} was approved for deletion, not modification` });
       }
     }
 
@@ -235,29 +267,36 @@ export async function POST(request: NextRequest) {
 
       const phaseLabel = phase === "plan" ? "Analysing codebase" : "Executing plan";
       send("meta", {
+        runId,
         provider: provider.id,
         model: agentModel,
         reason: routeReason,
         branch: branch ?? null,
+        taskKind: profile.kind,
+        risk: profile.risk,
+        budget: summarizeBudget(budget),
       });
       send("progress", {
         text: `${phaseLabel} on ${repo}${branch ? ` (${branch})` : ""} using ${provider.name} / ${agentModel}${ELLIPSIS}`,
       });
 
-      const systemPrompt = phase === "plan"
-        ? PLAN_SYSTEM_PROMPT
-        : buildExecutePrompt(plan!);
+      const systemPrompt = taskPrompt;
       const messages: AgentMessage[] = resumeMessages?.length
         ? resumeMessages.map((message) => ({ ...message }))
         : [{ role: "user", content: task }];
       const startedAt = Date.now();
       let iterations = 0;
+      let toolCallsUsed = 0;
       let textWasSent = false;
       let consecutiveEmptyResponses = 0;
       let planWasSent = false;
 
       try {
-        while (iterations < MAX_ITERATIONS_PER_REQUEST && !request.signal.aborted) {
+        while (
+          iterations < Math.min(MAX_ITERATIONS_PER_REQUEST, budget.maxIterations) &&
+          toolCallsUsed < budget.maxToolCalls &&
+          !request.signal.aborted
+        ) {
           const missing = getMissingChanges(plan?.changes, stagedFiles);
           if (Date.now() - startedAt >= requestBudgetMs) {
             if (phase === "execute" && missing.length > 0) {
@@ -299,6 +338,8 @@ export async function POST(request: NextRequest) {
                   const id = `recovered_${Date.now()}_${index}`;
                   send("tool_call", { text: toolLabel(call.name, call.args) });
                   const result = await executeTool(call.name, call.args);
+                  const resultSummary = toolResultSummary(call.name, result);
+                  send("tool_result", { text: resultSummary.text, detail: resultSummary.detail, name: call.name });
                   toolCalls.push({
                     id,
                     type: "function",
@@ -356,12 +397,16 @@ export async function POST(request: NextRequest) {
           if (toolCalls.length > 0) {
             consecutiveEmptyResponses = 0;
             for (const [index, toolCall] of toolCalls.entries()) {
+              if (toolCallsUsed >= budget.maxToolCalls) break;
+              toolCallsUsed += 1;
               const name = toolCall.function?.name ?? "unknown";
               const id = toolCall.id || `tool_${Date.now()}_${index}`;
               const args = parseToolArguments(toolCall.function?.arguments);
               toolCall.id = id;
               send("tool_call", { text: toolLabel(name, args) });
               const result = await executeTool(name, args);
+              const resultSummary = toolResultSummary(name, result);
+              send("tool_result", { text: resultSummary.text, detail: resultSummary.detail, name });
               messages.push({ role: "tool", tool_call_id: id, content: result });
             }
             continue;
@@ -398,7 +443,15 @@ export async function POST(request: NextRequest) {
               textWasSent = true;
             }
             if (parsedPlan.plan) {
-              send("plan", { plan: parsedPlan.plan });
+              const checked = validatePlan(parsedPlan.plan, budget);
+              if (!checked.valid) {
+                messages.push({
+                  role: "user",
+                  content: `The proposed plan failed guardrails: ${checked.errors.join(" ")} Return a corrected <PLAN> block.`,
+                });
+                continue;
+              }
+              send("plan", { plan: checked.normalized });
               planWasSent = true;
               break;
             }
@@ -461,7 +514,16 @@ export async function POST(request: NextRequest) {
         if (phase === "execute" && stagedFiles.length > 0) {
           send("staged", { files: stagedFiles });
         }
-        send("done", { iterations, phase, stagedCount: stagedFiles.length });
+        send("done", {
+          runId,
+          iterations,
+          toolCalls: toolCallsUsed,
+          phase,
+          taskKind: profile.kind,
+          risk: profile.risk,
+          stagedCount: stagedFiles.length,
+          status: request.signal.aborted ? "paused" : "completed",
+        });
         close();
       } catch (error) {
         send("error", {

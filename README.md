@@ -141,3 +141,54 @@ Adding a provider requires updating:
 4. Deploy and verify `/api/health` after signing in.
 
 ORA sets a maximum route duration of 300 seconds for Agent mode and uses continuation batches so long tasks can resume before common serverless request limits.
+
+## Professional agent runtime
+
+ORA now uses a two-phase workflow designed for personal software work: **plan, then execute**. Planning is read-only and must inspect the repository before producing a bounded `<PLAN>` block. Execution accepts only an approved plan, re-reads target files, stages complete file contents, and rejects writes outside the approved file/action boundary.
+
+The runtime profiles each task as a feature, bugfix, refactor, test, documentation, investigation, or mixed task and assigns a low, medium, or high risk level. Every run receives a run ID and reports provider, model, task kind, risk, budget, iteration count, tool-call count, and staged-file count through the event stream. This makes long runs resumable and makes the UI’s progress truthful instead of treating every model response as a successful edit.
+
+### Personal safety controls
+
+The server applies bounded budgets to prevent runaway agent loops. The defaults are 18 iterations, 48 tool calls, and 32 file changes per run. You can override them through `AGENT_MAX_ITERATIONS`, `AGENT_MAX_TOOL_CALLS`, and `AGENT_MAX_CHANGES`; values are clamped to safe server-side ranges. The existing `AGENT_WATCHDOG_MS` controls the time budget for one request batch.
+
+The agent refuses repository traversal paths, protected `.git` and `node_modules` paths, duplicate plan entries, oversized plans, unapproved files, wrong file actions, incomplete staged content, and obvious truncation placeholders. These checks are applied both when a plan is generated and when an approved plan is executed.
+
+### Recommended workflow
+
+Start with a narrow task and let ORA inspect the repository. Review the generated plan carefully, especially for high-risk authentication, dependency, database, deployment, or destructive work. Approve only the files that should change. After execution, inspect the staged diff and run the repository checks before pushing to GitHub. If the run reaches a time or iteration boundary, use the continuation payload rather than starting over; already staged changes are preserved.
+
+### Validation
+
+The repository includes focused guardrail tests in `src/lib/agent/guardrails.test.ts` in addition to the existing workspace, SSE, validation, utility, and staged-change tests. Run `npm run check` to execute linting, strict TypeScript checking, all tests, and the production build.
+
+
+## ORA v1 Phase 1: Workspace Runtime
+
+ORA now includes a guarded terminal workspace for connected GitHub repositories. Open a repository, select the terminal control in the top bar, and start a workspace. ORA creates an ephemeral repository checkout, streams command output into the terminal panel, and supports a standard verification pipeline.
+
+The verification pipeline runs available package scripts in this order: `lint`, `typecheck`, `test`, and `build`. It stops on the first failure so the agent can inspect the actual output and repair the smallest safe cause before re-running verification.
+
+Terminal commands are subject to safety checks. Recursive force deletion, privilege escalation, remote-script piping, destructive system commands, destructive database operations, and direct remote Git mutation are blocked. Git pushes and pull requests should continue to use the explicit GitHub workflow with user confirmation.
+
+Terminal sessions are currently **ephemeral and process-scoped**. They are intended for personal development sessions and may be lost when a serverless instance is recycled. A future persistent-compute phase can move workspace state to a durable worker or connected local runtime without changing the UI contract.
+
+
+## ORA v1 Phase 2: Repair Loops and Multi-file Changes
+
+When verification fails, the terminal workspace now identifies the failed stage and offers a **Repair with ORA** handoff. This creates a focused Agent-mode task containing the failure evidence and asks ORA to inspect the affected code, make the smallest safe multi-file change, and verify the result.
+
+The terminal runtime also exposes a bounded multi-file patch action for approved repair batches. A repair batch is limited to 32 files, rejects duplicate paths, blocks protected `.git` paths and traversal attempts, enforces a 2 MB per-file limit, and supports create, modify, and delete actions. Patches are applied to the active workspace before the verification pipeline is run again.
+
+Repair automation remains bounded by ORA’s existing plan approval, tool-call, iteration, file-change, timeout, and authentication guardrails. Direct remote Git mutation remains blocked in the terminal runtime; commits and pushes continue through the explicit GitHub workflow.
+
+
+## ORA v1 Phase 3: Memory and Specialist Mesh
+
+ORA now maintains a per-repository **Context Vault** in browser storage. It stores user-maintained architecture notes, stack information, conventions, database and deployment context, important decisions, known bugs, and TODOs. Memory is normalized, size-limited, editable, and injected into Agent mode as context that ORA must verify against repository evidence before relying on it.
+
+Agent mode also includes a bounded **Specialist Mesh**. The manager can use up to four selected perspectives from Researcher, Coder, Debugger, Tester, Reviewer, Security, and DevOps. The selected role brief is included in the task context, and the manager must reconcile the perspectives into one plan while preserving the existing approval boundary.
+
+ORA exposes structured progress, tool activity, verification evidence, plans, risks, and decisions through the UI rather than exposing private hidden chain-of-thought. This keeps the collaboration explainable and reviewable without treating internal model reasoning as user-visible data.
+
+The current memory implementation is browser-persistent per repository. A future sync layer can store the same schema in a private repository file, encrypted database, or user-controlled local runtime.
