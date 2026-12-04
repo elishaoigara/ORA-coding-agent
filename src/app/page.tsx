@@ -93,6 +93,12 @@ async function responseError(response: Response, fallback: string): Promise<stri
   }
 }
 
+function formatContextWindow(tokens?: number): string | null {
+  if (!tokens) return null;
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(tokens % 1_000_000 ? 1 : 0)}M ctx`;
+  return `${Math.round(tokens / 1_000)}K ctx`;
+}
+
 // Bug fix #9: SSR-safe localStorage helpers
 function lsGet(key: string, fallback: string): string {
   if (typeof window === "undefined") return fallback;
@@ -985,6 +991,27 @@ function Workspace() {
     try { localStorage.setItem("ora:appearance", JSON.stringify(appearance)); localStorage.setItem("ora:theme", appearance.theme); } catch { /* optional persistence */ }
   }, [appearance]);
 
+  useEffect(() => {
+    if (!showModelPicker) return;
+
+    const closeModelPicker = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[data-model-picker-panel], [data-model-picker-trigger]")) return;
+      setShowModelPicker(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowModelPicker(false);
+    };
+
+    document.addEventListener("pointerdown", closeModelPicker);
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeModelPicker);
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [showModelPicker]);
+
   // Bug fix #2: explicit isAgentBusy check
   const isAgentBusy   = agentPhase === "planning" || agentPhase === "executing";
   const inputDisabled = loading || isAgentBusy || (agentMode && !activeRepo) || agentPhase === "awaiting_approval";
@@ -1044,6 +1071,7 @@ function Workspace() {
       </div>
 
       {/* ── Main area ─────────────────────────────────────────────────────── */}
+      <div className="relative flex-1 flex flex-col min-w-0">
       <div className="ora-workspace ora-canvas flex-1 flex flex-col min-w-0">
 
         {/* ── Top bar ───────────────────────────────────────────────────── */}
@@ -1092,9 +1120,15 @@ function Workspace() {
             </button>
 
             <button
+              type="button"
+              data-model-picker-trigger
+              onClick={() => setShowModelPicker((visible) => !visible)}
+              className="model-pill"
               onClick={() => setShowModelPicker((v) => !v)}
               className="model-pill ora-model-trigger"
               aria-label="Select model"
+              aria-haspopup="dialog"
+              aria-expanded={showModelPicker}
               title={`${providerLabel} · ${modelLabel}`}
             >
               {/* On mobile show only provider to save space */}
@@ -1214,6 +1248,13 @@ function Workspace() {
 
         {/* ── Model picker dropdown ─────────────────────────────────────── */}
         {showModelPicker && (
+          <div
+            data-model-picker-panel
+            role="dialog"
+            aria-label="Model and instructions"
+            className="model-picker-panel flex flex-col overflow-hidden border border-zinc-700 bg-zinc-900 shadow-2xl light:border-[#e5ded1] light:bg-white"
+          >
+            <div className="flex flex-shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-3 light:border-[#e5ded1] light:bg-white">
           <div className="model-command-panel bottom-sheet md:absolute md:top-16 md:left-auto md:right-4 md:bottom-auto md:max-h-[min(680px,calc(100dvh-96px))] md:w-[min(390px,calc(100vw-32px))] md:border md:border-zinc-700 light:md:border-[#e5ded1] md:rounded-2xl md:shadow-2xl" role="dialog" aria-label="Model selection" aria-modal="true">
             <div className="model-command-header flex items-center justify-between px-5 py-4 border-b border-zinc-800 light:border-[#e5ded1] sticky top-0 bg-zinc-900 light:bg-white z-10">
               <span className="text-zinc-100 light:text-[#2b2620] text-sm font-semibold">Model</span>
@@ -1221,6 +1262,7 @@ function Workspace() {
                 <IconX />
               </button>
             </div>
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
             <div className="model-command-list p-3 space-y-1 overflow-y-auto">
               {/* Auto option */}
               <button
@@ -1243,10 +1285,7 @@ function Workspace() {
                     {p.name} {!p.configured && <span className="text-zinc-700 light:text-[#c7bda8]">(not configured)</span>}
                   </div>
                   {p.models.map((m) => {
-                    // UI improvement #4: show context window from label
-                    const ctxMatch = m.label.match(/\(([^)]+ctx[^)]*)\)/i);
-                    const ctxHint  = ctxMatch ? ctxMatch[1] : null;
-                    const baseLabel = ctxMatch ? m.label.replace(/\s*\([^)]+ctx[^)]*\)/i, "").trim() : m.label;
+                    const contextHint = formatContextWindow(m.contextWindow);
                     return (
                       <button
                         key={m.id}
@@ -1264,10 +1303,12 @@ function Workspace() {
                             : "text-zinc-300 hover:bg-zinc-800 light:text-[#4a4335] light:hover:bg-[#efe9dd]"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span>{baseLabel}</span>
-                          {ctxHint && (
-                            <span className="text-zinc-600 light:text-[#a89e8c] text-xs flex-shrink-0">{ctxHint}</span>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="truncate">{m.label}</span>
+                          {contextHint && (
+                            <span className="flex-shrink-0 text-[11px] text-zinc-600 light:text-[#a89e8c]">
+                              {contextHint}
+                            </span>
                           )}
                         </div>
                       </button>
@@ -1277,6 +1318,10 @@ function Workspace() {
               ))}
             </div>
 
+            {/* System prompt section */}
+            <div className="flex-shrink-0 border-t border-zinc-800 px-4 pb-4 pt-3 light:border-[#e5ded1]">
+              <div className="flex items-center justify-between mb-2">
+                <label className="text-zinc-500 light:text-[#8a7f6d] text-xs font-medium">System prompt</label>
             {/* System prompt is intentionally a separate configuration section. */}
             <section className="system-prompt-section" aria-labelledby="system-prompt-title">
               <div className="system-prompt-section__header">
