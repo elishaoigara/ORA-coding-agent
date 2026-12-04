@@ -3,8 +3,8 @@ import "./globals.css";
 import { ThemeProvider } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "ORA — Coding Agent",
-  description: "ORA: Your AI coding agent with GitHub integration",
+  title: "ORA — Coding Agent & Studio",
+  description: "ORA: an AI coding agent and browser-based photo design studio with GitHub integration.",
 };
 
 export const viewport: Viewport = {

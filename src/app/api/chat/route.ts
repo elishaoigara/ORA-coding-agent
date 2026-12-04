@@ -15,6 +15,18 @@ function asciiSafe(s: string): string {
   return s.replace(/[^\x20-\x7E]/g, "");
 }
 
+function getTextContent(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((part): part is { type: string; text: string } =>
+      typeof part === "object" && part !== null && "type" in part && "text" in part &&
+      (part as { type?: unknown }).type === "text" && typeof (part as { text?: unknown }).text === "string"
+    )
+    .map((part) => part.text)
+    .join(" ");
+}
+
 export async function POST(req: NextRequest) {
   const unauthorized = requireAuth(req);
   if (unauthorized) return unauthorized;
@@ -47,8 +59,8 @@ export async function POST(req: NextRequest) {
     if (!providerId || providerId === "auto") {
       const configured = getConfiguredProviderIds();
       const lastUserText =
-        [...rawMessages].reverse().find((m) => m.role === "user")?.content ?? "";
-      const decision = routeMessage(String(lastUserText ?? ""), configured);
+        [...rawMessages].reverse().find((m) => m.role === "user")?.content;
+      const decision = routeMessage(getTextContent(lastUserText), configured);
       provider = getProvider(decision.provider);
       const routedModel = resolveModel(decision.model || provider.defaultModel, provider.id);
       routeInfo = { provider: decision.provider, model: routedModel, reason: decision.reason };
@@ -73,9 +85,13 @@ export async function POST(req: NextRequest) {
     const lastUserIdx = messages.length - 1;
     for (let i = lastUserIdx; i >= 0; i--) {
       if (messages[i].role === "user") {
+        const currentContent = messages[i].content;
+        const contextText = `<context>\n${contextBlock}\n</context>\n\n---\n\n`;
         messages[i] = {
           ...messages[i],
-          content: `<context>\n${contextBlock}\n</context>\n\n---\n\n${messages[i].content}`,
+          content: Array.isArray(currentContent)
+            ? [{ type: "text", text: contextText }, ...currentContent]
+            : `${contextText}${currentContent ?? ""}`,
         };
         break;
       }
