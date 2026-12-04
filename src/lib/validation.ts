@@ -18,10 +18,26 @@ export const repoSchema = z
 // tool_calls, tool turns with tool_call_id, etc.) have several optional
 // OpenAI-specific fields we don't want to hand-model here. We only assert the
 // couple of things that actually matter for our own logic downstream.
+const chatContentPartSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), text: z.string().max(80_000) }).strict(),
+  z.object({
+    type: z.literal("image_url"),
+    image_url: z.object({
+      // ORA Studio sends a small, locally-compressed preview. Restrict image
+      // content to data URLs so this route cannot be used as a remote fetcher.
+      url: z.string().max(6_000_000).regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/),
+    }).strict(),
+  }).strict(),
+]);
+
 export const messageSchema = z
   .object({
     role: z.enum(["user", "assistant", "system", "tool"]),
-    content: z.union([z.string(), z.null()]).optional(),
+    content: z.union([
+      z.string().max(2_100_000),
+      z.null(),
+      z.array(chatContentPartSchema).max(8),
+    ]).optional(),
   })
   .passthrough();
 

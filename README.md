@@ -142,6 +142,14 @@ Adding a provider requires updating:
 
 ORA sets a maximum route duration of 300 seconds for Agent mode and uses continuation batches so long tasks can resume before common serverless request limits.
 
+## ORA Studio — photo and graphic editor
+
+Open **Studio** in the main toolbar to design social posts, stories, thumbnails, and banners without leaving ORA. The browser-based editor supports image uploads, movable/resizable layers, editable text, vector shapes, page presets, starter templates, layer ordering/visibility/locking, crop, image opacity and rotation, brightness/contrast/saturation/warmth/blur controls, undo/redo, local project recovery, editable JSON project import/export, and PNG/JPEG output.
+
+**Autonomous Designer** uses the same authenticated `/api/chat` route and selected provider/model as ORA (including DeepSeek). It can send a locally-compressed image preview to the selected model, produce a bounded JSON edit plan, and execute allowlisted canvas tools in the browser: resize page, set background, add/edit text and shapes, crop or adjust an image, transform layers, rename/reorder/duplicate/delete layers, and toggle visibility. Each run is grouped into one undo step and reports each tool result. The editor keeps original uploaded images, projects, and rendering in the browser; only the compressed preview and design metadata are sent for AI edits. Image-aware editing depends on the selected model/provider accepting image input.
+
+Image composition and standard adjustments run locally in the browser. The editor does not currently do generative fills, object removal, selections/masks, RAW retouching, or PSD round-tripping. It is an approachable Canva/Photoshop-inspired workflow, not a replacement for Photoshop.
+
 ## Professional agent runtime
 
 ORA now uses a two-phase workflow designed for personal software work: **plan, then execute**. Planning is read-only and must inspect the repository before producing a bounded `<PLAN>` block. Execution accepts only an approved plan, re-reads target files, stages complete file contents, and rejects writes outside the approved file/action boundary.

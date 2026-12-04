@@ -16,6 +16,7 @@ import CollaborationPanel from "@/components/CollaborationPanel";
 import LambertCommandPalette from "@/components/LambertCommandPalette";
 import BenchmarkDashboard, { type BenchmarkSample } from "@/components/BenchmarkDashboard";
 import AppearancePanel, { PRESETS, readAppearance, type AppearanceSettings, type SoundPack, type SoundMime } from "@/components/AppearancePanel";
+import PhotoEditor from "@/components/PhotoEditor";
 import AuthGate from "@/components/AuthGate";
 import { useConversations } from "@/hooks/useConversations";
 import { useKeyboardShortcuts, ShortcutHelpModal } from "@/hooks/useKeyboardShortcuts";
@@ -165,6 +166,7 @@ function Workspace() {
   const [showTerminal, setShowTerminal]   = useState(false);
   const [showMemory, setShowMemory]       = useState(false);
   const [showCollaboration, setShowCollaboration] = useState(false);
+  const [showPhotoEditor, setShowPhotoEditor] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
   const [appearance, setAppearance] = useState<AppearanceSettings>(() => readAppearance());
   const [soundPacks, setSoundPacks] = useState<SoundPack[]>(() => {
@@ -1005,7 +1007,7 @@ function Workspace() {
 
   return (
     <ErrorBoundary>
-    <div className="ora-shell flex h-dvh bg-zinc-950 light:bg-[#f8f5f0] overflow-hidden">
+    <div className={`ora-shell flex h-dvh bg-zinc-950 light:bg-[#f8f5f0] overflow-hidden ${showPhotoEditor ? "is-photo-editor" : ""}`}>
 
       {/* ── Backdrop ─────────────────────────────────────────────────────── */}
       {/* md:hidden: on desktop the sidebars are permanently docked (md:visible)
@@ -1050,7 +1052,10 @@ function Workspace() {
         <div className="ora-topbar flex items-center gap-2 px-3 md:px-5 py-2.5 border-b border-zinc-800 light:border-[#e5ded1] bg-zinc-900/90 light:bg-white/90 backdrop-blur-sm flex-shrink-0">
           {/* Left: menu + title */}
           <button
-            onClick={() => setShowHistory((v) => !v)}
+            onClick={() => {
+              if (showPhotoEditor) { setShowPhotoEditor(false); setShowHistory(true); }
+              else setShowHistory((v) => !v);
+            }}
             className="workspace-nav-toggle touch-target text-zinc-500 hover:text-zinc-200 light:text-[#8a7f6d] light:hover:text-[#2b2620] flex-shrink-0"
             aria-label="History"
           >
@@ -1058,9 +1063,9 @@ function Workspace() {
           </button>
           <span
             className="text-zinc-300 light:text-[#4a4335] text-sm font-medium truncate flex-1 min-w-0"
-            title={active?.title || "New chat"}
+            title={showPhotoEditor ? "Photo editor" : active?.title || "New chat"}
           >
-            {active?.title || "New chat"}
+            {showPhotoEditor ? "Photo editor" : active?.title || "New chat"}
           </span>
           {syncing && (
             <span className="text-violet-400 text-xs flex-shrink-0 animate-pulse">↕</span>
@@ -1089,6 +1094,30 @@ function Workspace() {
               title="Appearance settings"
             >
               <span className="workspace-tool-toggle__glyph">✦</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowPhotoEditor((current) => {
+                  const opening = !current;
+                  if (opening) {
+                    setShowModelPicker(false);
+                    setShowHistory(false);
+                    setShowGitHub(false);
+                    setShowTerminal(false);
+                    setShowMemory(false);
+                    setShowCollaboration(false);
+                    setShowAppearance(false);
+                  }
+                  return opening;
+                });
+              }}
+              className={`workspace-tool-toggle touch-target ${showPhotoEditor ? "is-active" : ""}`}
+              aria-label={showPhotoEditor ? "Return to chat" : "Open photo editor"}
+              aria-pressed={showPhotoEditor}
+              title={showPhotoEditor ? "Return to chat" : "ORA Studio photo editor"}
+            >
+              <span className="workspace-tool-toggle__glyph">◩</span><span className="hidden xl:inline text-[10px]">STUDIO</span>
             </button>
 
             <button
@@ -1161,7 +1190,10 @@ function Workspace() {
               <span className="workspace-tool-toggle__glyph">⌘</span>
             </button>
             <button
-              onClick={() => setShowGitHub((v) => !v)}
+              onClick={() => {
+                if (showPhotoEditor) { setShowPhotoEditor(false); setShowGitHub(true); }
+                else setShowGitHub((v) => !v);
+              }}
               className={`touch-target rounded-lg transition-colors ${
                 showGitHub || activeRepo ? "text-teal-400 bg-teal-900/30" : "text-zinc-500 hover:text-zinc-200 light:text-[#8a7f6d] light:hover:text-[#2b2620]"
               }`}
@@ -1360,6 +1392,18 @@ function Workspace() {
           </div>
         )}
 
+        {showPhotoEditor ? (
+          <div className="photo-editor-host">
+            <PhotoEditor
+              providerId={selectedProviderId}
+              modelId={resolveModel(selectedModel, selectedProviderId as ProviderId)}
+              providerName={providerLabel}
+              modelName={modelLabel}
+              onChooseModel={() => setShowModelPicker(true)}
+            />
+          </div>
+        ) : (
+          <>
         {/* ── Messages ─────────────────────────────────────────────────── */}
         <div className="ora-chat-scroll flex-1 overflow-y-auto px-3 md:px-6 py-5 space-y-5 mobile-scroll">
           {messages.length === 0 && !loading && (
@@ -1636,6 +1680,8 @@ function Workspace() {
             </div>
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* ── Artifact panel (Claude-style split view for code files) ───────── */}

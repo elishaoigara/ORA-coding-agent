@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentRequestSchema, branchSchema, githubRequestSchema } from "./validation";
+import { agentRequestSchema, branchSchema, chatRequestSchema, githubRequestSchema } from "./validation";
 
 describe("agent request validation", () => {
   it("requires an approved plan for execution", () => {
@@ -35,6 +35,30 @@ describe("agent request validation", () => {
           action: "create",
         },
       ],
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("chat multimodal content validation", () => {
+  it("accepts a compressed inline image preview alongside prompt text", () => {
+    const result = chatRequestSchema.safeParse({
+      provider: "deepseek",
+      model: "deepseek-v4-flash",
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: "Improve this poster" },
+          { type: "image_url", image_url: { url: "data:image/jpeg;base64,AA==" } },
+        ],
+      }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("rejects remote image URLs instead of allowing the chat route to fetch them", () => {
+    const result = chatRequestSchema.safeParse({
+      messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/image.jpg" } }] }],
     });
     expect(result.success).toBe(false);
   });
