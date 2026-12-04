@@ -1073,7 +1073,6 @@ function Workspace() {
       </div>
 
       {/* ── Main area ─────────────────────────────────────────────────────── */}
-      <div className="relative flex-1 flex flex-col min-w-0">
       <div className="ora-workspace ora-canvas flex-1 flex flex-col min-w-0">
 
         {/* ── Top bar ───────────────────────────────────────────────────── */}
@@ -1151,8 +1150,6 @@ function Workspace() {
             <button
               type="button"
               data-model-picker-trigger
-              onClick={() => setShowModelPicker((visible) => !visible)}
-              className="model-pill"
               onClick={() => setShowModelPicker((v) => !v)}
               className="model-pill ora-model-trigger"
               aria-label="Select model"
@@ -1284,19 +1281,16 @@ function Workspace() {
             data-model-picker-panel
             role="dialog"
             aria-label="Model and instructions"
-            className="model-picker-panel flex flex-col overflow-hidden border border-zinc-700 bg-zinc-900 shadow-2xl light:border-[#e5ded1] light:bg-white"
+            aria-modal="true"
+            className="model-command-panel bottom-sheet md:absolute md:top-16 md:left-auto md:right-4 md:bottom-auto md:max-h-[min(680px,calc(100dvh-96px))] md:w-[min(390px,calc(100vw-32px))] md:border md:border-zinc-700 light:md:border-[#e5ded1] md:rounded-2xl md:shadow-2xl"
           >
-            <div className="flex flex-shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-900 px-4 py-3 light:border-[#e5ded1] light:bg-white">
-          <div className="model-command-panel bottom-sheet md:absolute md:top-16 md:left-auto md:right-4 md:bottom-auto md:max-h-[min(680px,calc(100dvh-96px))] md:w-[min(390px,calc(100vw-32px))] md:border md:border-zinc-700 light:md:border-[#e5ded1] md:rounded-2xl md:shadow-2xl" role="dialog" aria-label="Model selection" aria-modal="true">
             <div className="model-command-header flex items-center justify-between px-5 py-4 border-b border-zinc-800 light:border-[#e5ded1] sticky top-0 bg-zinc-900 light:bg-white z-10">
               <span className="text-zinc-100 light:text-[#2b2620] text-sm font-semibold">Model</span>
               <button type="button" onClick={() => setShowModelPicker(false)} className="touch-target text-zinc-500 hover:text-zinc-200 light:text-[#8a7f6d] light:hover:text-[#2b2620]" aria-label="Close model selection">
                 <IconX />
               </button>
             </div>
-            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
             <div className="model-command-list p-3 space-y-1 overflow-y-auto">
-              {/* Auto option */}
               <button
                 onClick={() => { handleProviderChange("auto"); setShowModelPicker(false); }}
                 aria-pressed={selectedProviderId === "auto"}
@@ -1311,37 +1305,33 @@ function Workspace() {
                 <div className="text-xs text-zinc-500 light:text-[#8a7f6d] mt-0.5">Smart model selection per task</div>
               </button>
 
-              {providers.map((p) => (
-                <div key={p.id}>
+              {providers.map((provider) => (
+                <div key={provider.id}>
                   <div className="model-group-label px-3 pt-4 pb-2 text-xs text-zinc-600 light:text-[#a89e8c] font-medium uppercase tracking-wider">
-                    {p.name} {!p.configured && <span className="text-zinc-700 light:text-[#c7bda8]">(not configured)</span>}
+                    {provider.name} {!provider.configured && <span className="text-zinc-700 light:text-[#c7bda8]">(not configured)</span>}
                   </div>
-                  {p.models.map((m) => {
-                    const contextHint = formatContextWindow(m.contextWindow);
+                  {provider.models.map((model) => {
+                    const contextHint = formatContextWindow(model.contextWindow);
                     return (
                       <button
-                        key={m.id}
-                        disabled={!p.configured}
-                        aria-pressed={selectedProviderId === p.id && selectedModel === m.id}
-                        aria-label={`${p.name}: ${baseLabel}${!p.configured ? " (not configured)" : ""}`}
+                        key={model.id}
+                        disabled={!provider.configured}
+                        aria-pressed={selectedProviderId === provider.id && selectedModel === model.id}
+                        aria-label={`${provider.name}: ${model.label}${!provider.configured ? " (not configured)" : ""}`}
                         onClick={() => {
-                          setSelectedProviderId(p.id);
-                          setSelectedModel(m.id);
+                          setSelectedProviderId(provider.id);
+                          setSelectedModel(model.id);
                           setShowModelPicker(false);
                         }}
                         className={`model-option w-full text-left px-3 py-3 rounded-xl text-sm transition-colors disabled:opacity-30 disabled:cursor-not-allowed ${
-                          selectedProviderId === p.id && selectedModel === m.id
+                          selectedProviderId === provider.id && selectedModel === model.id
                             ? "bg-violet-800/40 text-violet-200 border border-violet-700/50"
                             : "text-zinc-300 hover:bg-zinc-800 light:text-[#4a4335] light:hover:bg-[#efe9dd]"
                         }`}
                       >
                         <div className="flex items-center justify-between gap-3">
-                          <span className="truncate">{m.label}</span>
-                          {contextHint && (
-                            <span className="flex-shrink-0 text-[11px] text-zinc-600 light:text-[#a89e8c]">
-                              {contextHint}
-                            </span>
-                          )}
+                          <span className="truncate">{model.label}</span>
+                          {contextHint && <span className="flex-shrink-0 text-[11px] text-zinc-600 light:text-[#a89e8c]">{contextHint}</span>}
                         </div>
                       </button>
                     );
@@ -1350,11 +1340,6 @@ function Workspace() {
               ))}
             </div>
 
-            {/* System prompt section */}
-            <div className="flex-shrink-0 border-t border-zinc-800 px-4 pb-4 pt-3 light:border-[#e5ded1]">
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-zinc-500 light:text-[#8a7f6d] text-xs font-medium">System prompt</label>
-            {/* System prompt is intentionally a separate configuration section. */}
             <section className="system-prompt-section" aria-labelledby="system-prompt-title">
               <div className="system-prompt-section__header">
                 <div>
@@ -1364,11 +1349,11 @@ function Workspace() {
                 <div className={`system-prompt-token-count ${promptTokenCount > 1200 ? "is-warning" : ""}`} aria-live="polite">{promptTokenCount.toLocaleString()} tokens</div>
                 <select
                   value=""
-                  onChange={(e) => {
-                    const tpl = promptTemplates.find((t) => t.id === e.target.value);
-                    if (tpl) {
-                      setSystemPrompt(tpl.prompt);
-                      if (activeId) saveSystemPrompt(tpl.prompt);
+                  onChange={(event) => {
+                    const template = promptTemplates.find((item) => item.id === event.target.value);
+                    if (template) {
+                      setSystemPrompt(template.prompt);
+                      if (activeId) saveSystemPrompt(template.prompt);
                     }
                   }}
                   className="system-prompt-template"
@@ -1376,18 +1361,18 @@ function Workspace() {
                 >
                   <option value="">Insert template…</option>
                   <optgroup label="Built-in specialists">
-                    {SYSTEM_PROMPT_TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                    {SYSTEM_PROMPT_TEMPLATES.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}
                   </optgroup>
                   {customPromptTemplates.length > 0 && (
                     <optgroup label="Saved to this device/profile">
-                      {customPromptTemplates.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      {customPromptTemplates.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}
                     </optgroup>
                   )}
                 </select>
               </div>
               <textarea
                 value={systemPrompt}
-                onChange={(e) => setSystemPrompt(e.target.value)}
+                onChange={(event) => setSystemPrompt(event.target.value)}
                 onBlur={() => { if (activeId) saveSystemPrompt(systemPrompt); }}
                 rows={4}
                 placeholder="Define ORA’s role, coding standards, constraints, and preferred response style…"
@@ -1400,7 +1385,7 @@ function Workspace() {
                   {promptVariableNames.map((name) => (
                     <label key={name} className="system-prompt-variable">
                       <span>{`{{${name}}}`}</span>
-                      <input value={promptVariables[name] ?? ""} onChange={(e) => updatePromptVariable(name, e.target.value)} placeholder={`Value for ${name}`} aria-label={`Value for ${name}`} />
+                      <input value={promptVariables[name] ?? ""} onChange={(event) => updatePromptVariable(name, event.target.value)} placeholder={`Value for ${name}`} aria-label={`Value for ${name}`} />
                     </label>
                   ))}
                   <p className="system-prompt-section__footer">Values are substituted only when a message is sent.</p>
@@ -1409,7 +1394,7 @@ function Workspace() {
               <div className="system-prompt-save-row">
                 <input
                   value={templateNameDraft}
-                  onChange={(e) => setTemplateNameDraft(e.target.value)}
+                  onChange={(event) => setTemplateNameDraft(event.target.value)}
                   className="system-prompt-name-input"
                   placeholder="Name this prompt…"
                   aria-label="Name custom system prompt template"
